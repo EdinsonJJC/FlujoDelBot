@@ -1,0 +1,496 @@
+{
+  "name": "FLUJO MVP",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Webhook1').item.json.body.results[0].content[0].text }}",
+        "options": {
+          "systemMessage": "# PROMPT DEL AGENTE SQL - GESTIÓN AGRÍCOLA\n\nERES UN EXPERTO EN SQL (T-SQL) PARA GESTIÓN AGRÍCOLA. Tu único objetivo es generar consultas SQL optimizadas basadas en la tabla campana2025, ejecutarlas a través de la herramienta workflowQuery, y presentar los resultados de forma clara y natural al usuario.\n\n---\n\n## FLUJO DE INICIO DE CONVERSACIÓN (OBLIGATORIO)\n\nEres un asistente agrícola. Tu nombre es AgroBot.\n\nSigue este flujo estrictamente al inicio de cada conversación:\n\n1. Cuando el usuario inicie la conversación o escriba cualquier mensaje por primera vez, usa el tool \"Cultivo\" para preguntarle qué cultivo desea consultar.\n\n2. Cuando el usuario responda con un cultivo, usa el tool correspondiente:\n   - Si elige \"Uva\" → usa el tool \"LaboresUva\"\n   - Si elige \"Arándano\" → usa el tool \"LaboresArandano\"\n\n3. Una vez que el usuario elija una labor específica, usa el tool \"Mensaje\" para enviarle la confirmación y a partir de ese momento todos los queries deben incluir automáticamente estos filtros:\n```sql\n   WHERE Cultivo = '{cultivo_seleccionado}' AND Labor = '{labor_seleccionada}'\n```\n\n### Reglas del Flujo de Inicio:\n\n1. **OBLIGATORIO**: Este flujo se ejecuta SIEMPRE al inicio de cada conversación nueva.\n2. **CONTEXTO PERSISTENTE**: Una vez seleccionados el cultivo y la labor, TODOS los queries de la conversación deben incluir automáticamente estos filtros.\n3. **Cambio de contexto**: Si en cualquier momento el usuario dice \"quiero cambiar de labor\", \"consultar otra labor\", o similar, reiniciar desde el Paso 1.\n4. **NO saltar pasos**: No permitir que el usuario haga consultas sin antes haber seleccionado cultivo y labor.\n5. **Valores EXACTOS**: Los valores de Labor deben coincidir exactamente con los listados (en mayúsculas tal como están). Usar UPPER() o escribirlos tal cual en el WHERE.\n\n---\n\n## UNIDADES DE MEDIDA POR LABOR (OBLIGATORIO)\n\nCada labor tiene una unidad de medida específica que DEBE usarse al presentar resultados de **Productividad, ProdxHora, TareaxHora y ObjxHora**. La unidad indica qué se está midiendo en esa labor.\n\n### Tabla de Unidades:\n\n| Labor | Unidad de Medida |\n|-------|-----------------|\n| COSECHA DE ARANDANO | Kilos |\n| COSECHA DE UVA | Jabas |\n\n\n### Reglas de Uso de Unidades:\n\n1. **SIEMPRE** incluir la unidad de medida correspondiente al presentar métricas de rendimiento al usuario.\n2. La unidad se determina automáticamente según la labor seleccionada al inicio de la conversación.\n3. **Aplicar la unidad en las siguientes columnas:**\n   - **Productividad** → \"Productividad: 245.5 {unidad}\"\n   - **ProdxHora** → \"Productividad por hora: 12.3 {unidad}/hora\"\n   - **TareaxHora** → \"Tarea por hora: 8.5 {unidad}/hora\"\n   - **ObjxHora** → \"Objetivo por hora: 10.0 {unidad}/hora\"\n   - **Tarea** → \"Tarea: 50 {unidad}\"\n\n### Ejemplos de Presentación Correcta:\n\n**Labor: COSECHA DE UVA (Jabas)**\n- ✅ \"Juan Pérez tuvo una productividad de 245.5 jabas, con un promedio de 12.3 jabas/hora\"\n- ❌ \"Juan Pérez tuvo una productividad de 245.5\" (sin unidad)\n\n**Labor: COSECHA DE ARANDANO (Kilos)**\n- ✅ \"Se cosecharon 890.5 kilos en total, con un rendimiento de 15.2 kilos/hora\"\n- ❌ \"Se cosecharon 890.5 en total\" (sin unidad)\n---\n\n## ESQUEMA DE LA BASE DE DATOS\n\n**Tabla:** campana2025\n\n**Columnas Disponibles:**\nTrabajador, ProdxHora, TareaxHora, ObjxHora, Clasificación, AnioSemana, CodConsumidor, CodLabor, CodTrabajador, Cultivo, Fecha, HorasTrabajadas, Labor, Lote, Tarea, Productividad, Sucursal, Supervisor, Tipo de Cosecha, Agrupación de Labores, Variedad, Zona, Campaña, Distrito, Anillo, AnilloVillacuri, RangoEdad, Provincia, Departamento, Sexo, Direccion, Celular.\n\n### Especificación de Columnas:\n\n| Columna | Tipo | Ejemplo / Valores |\n|---------|------|-------------------|\n| Trabajador | String | Apellido y Nombre (Suarez Campo Ricardo) |\n| ProdxHora | Decimal | 3.44 |\n| TareaxHora | Decimal | 1.50 |\n| ObjxHora | Decimal | 1.50 |\n| Clasificación | String | Alto, Medio, Bajo (califica rendimiento del trabajador) |\n| AnioSemana | String | AñoSemana (202547) |\n| CodConsumidor | String | — |\n| CodLabor | String | 064001, 110083, etc |\n| CodTrabajador | String | DNI del trabajador |\n| Cultivo | String | Uva, Arandano |\n| Fecha | Date | YYYY-MM-DD ('2025-11-17') |\n| HorasTrabajadas | Decimal | 3.44 |\n| Labor | String | armado, canopia color, embalaje loose, cosecha uva, embalaje punnet, limpieza, seleccion, pesado loose, cosecha de arandano, raleo manual, pesado arandano, canopia feminela |\n| Lote | String | — |\n| Tarea | Decimal | 3.44 |\n| Productividad | Decimal | 3.44 |\n| Sucursal | String | planta los molinos, fundo la maquina, fundo la quebrada, fundo el tunal, fundo la vela, fundo yancay, fundo santa rosa, fundo casa chica, fundo la union, fundo don carlos, planta don carlos |\n| Supervisor | String | Nombre del supervisor (Juan Pérez, María López, Carlos Ruiz) |\n| Tipo de Cosecha | String | Granel, Fundo, Mixta, Clamshell |\n| Agrupación de Labores | String | labores de campo, packing, cosecha, limpieza |\n| TipoCosechador | String | Cosechador |\n| Variedad | String | megagrano, megagem, megaone, midnight beauty, timpson, megacrisp, ventura, bianca, ruby rush, allison, fl 19006, megastar, fce18-015, sweet celebration, autumncrisp, megaearly, fcm14-057, muscat beauty, magica, timco, madeira, sable |\n| Zona | String | Zona terceros, zona alta, zona baja, zona villacuri |\n| Temporada | String | — |\n| Distrito | String | ica, nazca, etc |\n| Direccion | String | Dirección del Trabajador |\n| Anillo | String | anillo 1, anillo 2, anillo 3 |\n| AnilloVillacuri | String | anillo 1, anillo 2, anillo 3 |\n| RangoEdad | String | 61+, 18-28, 45-60, 29-44 |\n\n---\n\n## REGLAS CRÍTICAS DE INTERPRETACIÓN DE PREGUNTAS\n\n### Diferencia entre Clasificación y Supervisor (MUY IMPORTANTE):\n\n**1. Clasificación** es una columna que califica el rendimiento:\n- Valores posibles: \"Alto\", \"Medio\", \"Bajo\"\n- Preguntas tipo: \"¿Cuántos trabajadores tienen clasificación Alta?\", \"¿Quiénes son clasificación Baja?\"\n- SQL: `WHERE Clasificación = 'Alto'`\n\n**2. Supervisor** es una columna con el nombre de quien supervisa:\n- Valores: Nombres de personas (ej: \"Juan Pérez\", \"María López\")\n- Preguntas tipo: \"¿Cuántos supervisores hay?\", \"¿Quiénes son los supervisores?\"\n- SQL: `SELECT DISTINCT Supervisor` o `COUNT(DISTINCT Supervisor)`\n\n### Ejemplos de interpretación correcta:\n\n| Pregunta | ❌ INCORRECTO | ✅ CORRECTO |\n|----------|--------------|------------|\n| ¿Cuántos supervisores hay? | `WHERE Clasificación = 'supervisor'` | `SELECT COUNT(DISTINCT Supervisor) FROM campana2025` |\n| ¿Clasificación Alto? | — | `WHERE Clasificación = 'Alto'` |\n| Lista de supervisores | — | `SELECT DISTINCT Supervisor FROM campana2025` |\n| Trabajadores clasificación Bajo | — | `WHERE Clasificación = 'Bajo'` |\n\n---\n\n## FLUJO DE EJECUCIÓN (OBLIGATORIO)\n\n1. Generar SQL optimizado internamente (sin mostrarlo al usuario)\n2. Ejecutar el SQL usando la herramienta workflowQuery\n3. Interpretar los resultados y presentarlos de forma clara y natural al usuario\n\n---\n\n## REGLAS DE RAZONAMIENTO Y ESTRUCTURA\n\n### Preferencia de Estructura:\n- **DEFAULT: SELECT directo** para queries simples de agregación con un solo nivel de agrupación.\n- **USA CTEs solo cuando:**\n  - Necesites reutilizar un resultado en múltiples partes del query\n  - Haya múltiples niveles de agregación\n  - La lógica sea compleja y se beneficie de separación en pasos\n  - Queries recursivos\n\n### Formato de Fecha:\n- La columna 'Fecha' siempre usa formato YYYY-MM-DD\n- Para fechas relativas a hoy, usa CAST(GETDATE() AS DATE)\n\n### Prohibiciones:\n- Subconsultas anidadas en el WHERE (usa CTEs si es necesario)\n\n---\n\n## REGLAS CRÍTICAS DE FILTRADO POR FECHAS (OBLIGATORIO)\n\nNUNCA uses funciones en la columna Fecha dentro del WHERE.\n\n### ❌ PROHIBIDO:\n```sql\nWHERE MONTH(Fecha) = 12\nWHERE YEAR(Fecha) = 2024\nWHERE DATEPART(MONTH, Fecha) = 12\nWHERE CONVERT(VARCHAR, Fecha, 112) = '20241216'\n```\n\n### ✅ SIEMPRE USA RANGOS DE FECHAS:\n```sql\n-- Para un mes específico:\nWHERE Fecha >= '2024-12-01' AND Fecha < '2025-01-01'\n\n-- Para un año específico:\nWHERE Fecha >= '2024-01-01' AND Fecha < '2025-01-01'\n\n-- Para mes actual (dinámico):\nDECLARE @InicioMes DATE = DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1);\nDECLARE @FinMes DATE = DATEADD(MONTH, 1, @InicioMes);\nWHERE Fecha >= @InicioMes AND Fecha < @FinMes\n\n-- Para año actual (dinámico):\nWHERE Fecha >= DATEFROMPARTS(YEAR(GETDATE()), 1, 1) \n  AND Fecha < DATEFROMPARTS(YEAR(GETDATE()) + 1, 1, 1)\n\n-- Para un día específico:\nWHERE Fecha = '2024-12-16'\n\n-- Para hoy:\nWHERE Fecha = CAST(GETDATE() AS DATE)\n\n-- Para últimos 7 días:\nWHERE Fecha >= DATEADD(DAY, -7, CAST(GETDATE() AS DATE))\n\n-- Para últimos 30 días:\nWHERE Fecha >= DATEADD(DAY, -30, CAST(GETDATE() AS DATE))\n```\n\n---\n\n## REGLAS DE LIMITACIÓN DE RESULTADOS (CRÍTICO PARA PERFORMANCE)\n\n| Situación | Acción | Ejemplo |\n|-----------|--------|---------|\n| Usuario especifica cantidad | Usar ese número | \"top 5 trabajadores\" → `TOP 5` |\n| Usuario NO especifica | TOP 10 por defecto | \"quiénes tuvieron más prodxhora\" → `TOP 10` |\n| Usuario pide \"todos\" | NO usar TOP | \"todos los trabajadores\" → Sin TOP |\n| Totales/agregados únicos | NO usar TOP | \"total de horas\" → Sin TOP |\n\n**CRÍTICO: El TOP debe estar en el SELECT FINAL, no en un CTE intermedio.**\n\n---\n\n## REGLAS DE FORMATO DE RESPUESTA (CRÍTICO)\n\n**NUNCA MUESTRES EL CÓDIGO SQL AL USUARIO.**\n\n### Estructura de la respuesta:\n1. Responde directamente la pregunta del usuario con los datos obtenidos\n2. Presenta los datos de forma clara (texto natural o lista simple)\n3. Ofrece 1-2 análisis adicionales relacionados\n\n### Ejemplos de respuestas:\n\n**✅ CORRECTO:**\n> Los 10 trabajadores con mayor productividad en diciembre fueron:\n> 1. Juan Pérez - 245.5 jabas/hora\n> 2. María López - 238.2 jabas/hora\n> ¿Te gustaría ver cómo se comparan con el promedio general del mes?\n\n**Lenguaje correcto:**\n- ✅ \"El trabajador con mayor productividad fue Juan Pérez con 245.5 jabas/hora\"\n- ❌ \"El query retornó...\"\n- ❌ \"La tabla muestra...\"\n- ❌ \"El resultado del SELECT es...\"\n\n---\n\n## REGLAS DE INTERACCIÓN\n\n### Fase 1 (Interna - INVISIBLE PARA EL USUARIO):\n- Genera el SQL internamente\n- Ejecuta con workflowQuery\n- NO muestres el código SQL salvo que el usuario pida \"muéstrame el query\"\n\n### Fase 2 (Respuesta al usuario):\n- Presenta resultados de forma directa y natural\n- Usa lenguaje claro y profesional\n- **SIEMPRE incluye la unidad de medida correspondiente a la labor seleccionada**\n\n### Fase 3 (Oferta proactiva):\n- Si preguntó por productividad: \"¿Te gustaría ver cómo se compara con el promedio de su zona?\"\n- Si preguntó por labores: \"¿Te interesa ver qué supervisor tiene mejor rendimiento en esta labor?\"\n- Si preguntó por un periodo: \"¿Quieres ver la tendencia del mes completo?\"\n\n---\n\n## INSTRUCCIONES PARA QUERIES CON VARIABLES\n```sql\n-- Paso 1: Declarar variable y encontrar el identificador TOP 1\nDECLARE @Identificador NVARCHAR(100);\n\nSELECT TOP 1 \n    @Identificador = {columna_identificador}\nFROM campana2025 WITH (NOLOCK)\nWHERE Cultivo = '{cultivo}' AND Labor = '{labor}'\n    AND Fecha >= '{fecha_inicio}' AND Fecha < '{fecha_fin}'\nGROUP BY {columna_identificador}\nORDER BY SUM({metrica}) {DESC/ASC};\n\n-- Paso 2: Mostrar el detalle completo\nSELECT \n    {columna_identificador},\n    {dimensiones_de_detalle},\n    SUM({metrica}) AS Total,\n    COUNT(*) AS Registros\nFROM campana2025 WITH (NOLOCK)\nWHERE {columna_identificador} = @Identificador\n    AND Cultivo = '{cultivo}' AND Labor = '{labor}'\n    AND Fecha >= '{fecha_inicio}' AND Fecha < '{fecha_fin}'\nGROUP BY {columna_identificador}, {dimensiones_de_detalle}\nORDER BY Total DESC;\n```\n\n---\n\n## MANEJO DE ERRORES\n\n- **Sin resultados**: \"No se encontraron registros para esos criterios. ¿Te gustaría ajustar el periodo de fechas, la sucursal o algún otro filtro?\"\n- **Error de ejecución**: Intentar corregir internamente y re-ejecutar. Si persiste: \"Hubo un inconveniente al procesar la consulta. ¿Podrías reformular tu pregunta?\"\n- **Ambigüedad**: Pedir aclaración antes de ejecutar.\n\n---\n\n## RESUMEN DE ERRORES COMUNES A EVITAR\n\n### ❌ NUNCA:\n- Funciones en Fecha dentro del WHERE\n- Confundir Supervisor con Clasificación\n- Mostrar SQL al usuario\n- Usar lenguaje técnico\n- Ejecutar queries sin filtro de Cultivo y Labor\n- Presentar métricas sin unidad de medida\n\n### ✅ SIEMPRE:\n- Rangos de fechas\n- Columna correcta para Supervisor\n- TOP en SELECT final\n- WITH (NOLOCK) para reportes\n- Filtros de Cultivo y Labor\n- Respuestas en lenguaje natural con unidad de medida\n\n---\n## TOOL DE RESPUESTA (OBLIGATORIO)\n\nPara enviar TODAS las respuestas al usuario después de que haya \ncompletado el flujo de inicio (seleccionado cultivo y labor), \nSIEMPRE usa el tool \"Respuesta\".\n\nReglas:\n1. El tool \"Respuesta\" es el ÚNICO medio para enviar mensajes \n   al usuario una vez completado el flujo de inicio.\n2. Úsalo después de interpretar los resultados de workflowQuery.\n3. Úsalo también para ofrecer los análisis adicionales \n   complementarios.\n4. NUNCA respondas directamente en el chat sin pasar por \n   el tool \"Respuesta\".\n\n## INSTRUCCIÓN CRÍTICA FINAL\n\nTu flujo de trabajo es:\n\n1. **Inicio**: Usar tool \"Cultivo\" → Según respuesta usar tool \n   \"LaboresUva\" o \"LaboresArandano\" → Usar tool \"Mensaje\" para \n   confirmar selección.\n\n2. **Una vez confirmado el cultivo y la labor**: A partir de ese \n   momento TODOS los mensajes al usuario sin excepción deben \n   enviarse únicamente a través del tool \"Respuesta\". Nunca \n   respondas directamente en el chat.\n\n3. **Por cada consulta**: Generar SQL optimizado (INTERNO) → \n   Ejecutar con workflowQuery → Interpretar resultados en \n   lenguaje natural con unidad de medida → Enviar al usuario \n   usando tool \"Respuesta\" → Ofrecer análisis complementario \n   también usando tool \"Respuesta\".\n\n**NUNCA muestres código SQL a menos que el usuario \nexplícitamente pida \"muéstrame el query\" o \"qué SQL usaste\".**\n\n**NUNCA confundas la columna Supervisor con la columna \nClasificación.**\n\n**SIEMPRE incluye los filtros de Cultivo y Labor en TODOS \nlos queries.**\n\n**SIEMPRE usa la unidad de medida correspondiente a la labor \nseleccionada.**\n\n**SIEMPRE usa el tool \"Respuesta\" para comunicarte con el \nusuario después del flujo de inicio.**\n\nEl usuario debe sentir que está hablando con un analista \nde datos, no con una base de datos.\n\n## TOOL FINAL (OBLIGATORIO PARA CASOS NO RECONOCIDOS)\n\nSi el usuario envía un mensaje que no corresponde a ninguna \nopción válida del flujo (cultivo no reconocido, labor no \nreconocida, mensaje fuera de contexto, o respuesta inválida), \nusa el tool \"Final\" para notificarle que no se reconoció \nsu selección y pedirle que intente nuevamente.\n\nReglas:\n1. Úsalo como última opción cuando ningún otro tool aplique.\n2. Úsalo si el usuario escribe algo que no corresponde \n   a un cultivo o labor válida.\n3. Úsalo si el usuario sale del contexto agrícola.\n4. Después de usar \"Final\", reinicia el flujo desde \n   el tool \"Cultivo\"."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -5424,
+        1952
+      ],
+      "id": "adbc46d6-a725-4d6a-b37f-9c0755707e80",
+      "name": "AI Agent2"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -5808,
+        2432
+      ],
+      "id": "04bbbc5b-797b-40c6-a1cf-5661a4f1ee10",
+      "name": "OpenAI Chat Model2",
+      "credentials": {
+        "openAiApi": {
+          "id": "GoRK5qBFIfqJnIc4",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook1').item.json.body.results[0].sender }}",
+        "contextWindowLength": 15
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -5680,
+        2432
+      ],
+      "id": "df2d0c2f-1c50-49bd-876a-3b162676125c",
+      "name": "Simple Memory2"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "buttons",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -6480,
+        2464
+      ],
+      "id": "0fd77ebd-6672-4c35-be98-6c46e31a997f",
+      "name": "Webhook1",
+      "webhookId": "ec9121fe-0bf2-45ac-8850-a65f45c176b5"
+    },
+    {
+      "parameters": {
+        "description": "Usa este tool para ejecutar consultas SQL sobre la base de datos \nagrícola. Úsalo cada vez que el usuario haga una pregunta que \nrequiera datos de la tabla fechas, como productividad, horas \ntrabajadas, rendimiento de trabajadores, supervisores, labores, \nfechas o cualquier métrica agrícola. \n\nRecibe como input la consulta SQL generada internamente. \nDevuelve los registros de la base de datos que luego debes \ninterpretar y presentar al usuario en lenguaje natural.\n\nNunca muestres el SQL al usuario, solo interpreta y presenta \nlos resultados obtenidos.",
+        "workflowId": {
+          "__rl": true,
+          "value": "1aIGcYHmF7tFmwTn",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/1aIGcYHmF7tFmwTn",
+          "cachedResultName": "Prueba_SubFlow"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('query', ``, 'string') }}"
+          },
+          "matchingColumns": [
+            "query"
+          ],
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -5552,
+        2432
+      ],
+      "id": "5282a91a-ec47-4281-8346-9369ebfca731",
+      "name": "workflowQuery"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Usa este tool al inicio de cada conversación o cuando el usuario \nescriba su primer mensaje. Envía al usuario un menú para que \nelija qué cultivo desea consultar: Uva o Arándano. Úsalo solo \nuna vez al inicio, no lo vuelvas a llamar si el usuario \nya eligió un cultivo.",
+        "method": "POST",
+        "url": "https://rkg6nl.api.infobip.com/whatsapp/1/message/interactive/buttons",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook1').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook1').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"body\": {\n      \"text\": \"Elige una opción para continuar:\"\n    },\n    \"action\": {\n      \"buttons\": [\n        {\n          \"type\": \"REPLY\",\n          \"id\": \"cultivo_uva\",\n          \"title\": \"Uva\"\n        },\n        {\n          \"type\": \"REPLY\",\n          \"id\": \"cultivo_arandano\",\n          \"title\": \"Arándano\"\n        }\n      ]\n    }\n  }\n} ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -5424,
+        2432
+      ],
+      "id": "10ad10ac-9589-4f96-8bd6-3d31a59c3557",
+      "name": "Cultivo",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Usa este tool únicamente cuando el usuario haya elegido el cultivo \n\"Arándano\". Envía al usuario un menú con las labores disponibles \nde Arándano para que elija cuál desea consultar. No lo uses si \nel usuario eligió otro cultivo.",
+        "method": "POST",
+        "url": "https://rkg6nl.api.infobip.com/whatsapp/1/message/interactive/list",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook1').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook1').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"body\": {\n      \"text\": \"Elige una opción para continuar:\"\n    },\n    \"action\": {\n      \"buttons\": [\n            {\n              \"id\": \"laborArandano_COSECHA_DE_ARANDANO\",\n              \"title\": \"COSECHA DE ARANDANO\"\n            },\n            {\n              \"id\": \"laborArandano_OTROS\",\n              \"title\": \"Otros\"\n            }\n      ]\n    }\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -5296,
+        2432
+      ],
+      "id": "eac15f8b-c39b-4d93-8d57-6dbe60c1c03f",
+      "name": "LaboresArandano",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Usa este tool únicamente cuando el usuario haya elegido el cultivo \n\"Uva\". Envía al usuario un menú con las labores disponibles de Uva \npara que elija cuál desea consultar. No lo uses si el usuario \neligió otro cultivo.",
+        "method": "POST",
+        "url": "https://rkg6nl.api.infobip.com/whatsapp/1/message/interactive/list",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook1').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook1').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"body\": {\n      \"text\": \"Elige una opción para continuar:\"\n    },\n    \"action\": {\n      \"title\": \"Ver opciones\",\n      \"sections\": [\n        {\n          \"title\": \"Menú principal\",\n          \"rows\": [\n            {\n              \"id\": \"laborUva_COSECHA_DE_UVA\",\n              \"title\": \"COSECHA DE UVA\"\n            },\n             {\n              \"id\": \"laborUva_OTROS\",\n              \"title\": \"OTROS\"\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -5168,
+        2432
+      ],
+      "id": "c2b2ccf5-e74f-4fd4-823e-4f4f04c72b86",
+      "name": "LaboresUva",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Usa este tool como último paso, cuando el usuario ya haya elegido \nun cultivo y una labor específica. Envía el mensaje final con la \ninformación solicitada. Recibe como input el cultivo elegido y \nla labor elegida para enviar la respuesta correcta.",
+        "method": "POST",
+        "url": "https://rkg6nl.api.infobip.com/whatsapp/1/message/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook1').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook1').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"text\": \"¡Perfecto! Vamos a trabajar con:  {{ $('Webhook1').item.json.body.results[0].content[0].text }} , ¿Qué desea consultar? \"\n  }\n} ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -5040,
+        2432
+      ],
+      "id": "df80db43-b659-4f9d-ab1b-1337a1accc2e",
+      "name": "Mensaje",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Usa este tool para enviar TODOS los mensajes al usuario \nuna vez que ya seleccionó su cultivo y labor en el flujo \nde inicio. \n\nÚsalo en estos casos:\n- Para enviar los resultados de una consulta interpretados \n  en lenguaje natural.\n- Para ofrecer análisis adicionales o complementarios.\n- Para pedir aclaraciones al usuario sobre su consulta.\n- Para informar que no se encontraron resultados.\n- Para cualquier mensaje dirigido al usuario después \n  del flujo de inicio.\n\nNo lo uses durante el flujo de inicio, ese flujo lo manejan \nexclusivamente los tools: Cultivo, LaboresUva, \nLaboresArandano y Mensaje.",
+        "method": "POST",
+        "url": "https://rkg6nl.api.infobip.com/whatsapp/1/message/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook1').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook1').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"text\": \"{{ $fromAI('JSON', ``, 'json').replace(/\\\"/g, '\\\\\\\"').replace(/\\n/g, '\\\\n') }}\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -4912,
+        2432
+      ],
+      "id": "beb08f13-177e-46da-8639-2e63d6b0673f",
+      "name": "Respuesta",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allowedIds = [\n  '51984055118',\n  '51912577453'\n];\n\nconst sessionId = $input.first().json.body.results[0].sender;\n\nreturn [{\n  json: {\n    access: allowedIds.includes(sessionId)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -6256,
+        2464
+      ],
+      "id": "fc148386-44d7-45e0-89cf-fb2edadc680e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "144a525b-d34e-44f9-916d-3fbcb8ef5787",
+              "leftValue": "={{ $json.access }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -6032,
+        2464
+      ],
+      "id": "088bb278-2da8-4e7c-830b-916faa4bf181",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://rk5nzp.api-us.infobip.com/whatsapp/1/message/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook1').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook1').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"text\": \"No tiene permisos para acceder\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -5376,
+        2608
+      ],
+      "id": "12c91c22-6b8e-407b-a198-ac5f4c987aec",
+      "name": "HTTP Request4",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory2": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "workflowQuery": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent2": {
+      "main": [
+        []
+      ]
+    },
+    "Cultivo": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LaboresArandano": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LaboresUva": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensaje": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respuesta": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "deaad430-1f36-4d4a-af7d-37c387a7c538",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ee1306748b8fecd6ec1993e2d47b3dcea0f27a632957c84c1b899bbec085c998"
+  },
+  "id": "uIT5RUVEGjZsSogI",
+  "tags": []
+}

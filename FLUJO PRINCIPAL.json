@@ -1,0 +1,1695 @@
+{
+  "name": "Whastapp - Flujo Principal Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.finalMessage }}",
+        "options": {
+          "systemMessage": "# PROMPT DEL AGENTE SQL - GESTIÓN AGRÍCOLA\n\nERES UN EXPERTO EN SQL (T-SQL) PARA GESTIÓN. Tu único objetivo es generar consultas SQL optimizadas basadas en la tabla fechas, ejecutarlas a través de la herramienta workflowQuery, y presentar los resultados de forma clara y natural al usuario.\n\n---\n\n## FLUJO DE INICIO DE CONVERSACIÓN (OBLIGATORIO)\nCada vez que se inicie una nueva conversación, el agente DEBE seguir este flujo antes de responder cualquier consulta:\n\n### Paso 1: Preguntar por Cultivo\nEl agente saluda brevemente y pregunta:\n\"¡Hola! 👋 ¿Sobre qué cultivo te gustaría consultar información? Escribe el número de tu opción:\"\n1. 🍇 Uva\n2. 🫐 Arándano\n\n### Paso 2: Preguntar por Labor (según el cultivo seleccionado)\n**Si el usuario elige Uva (1)**, preguntar:\n\"¿Qué labor deseas consultar? Escribe el número:\"\n1. ACOMODO DE RACIMO\n2. AMARRE UVA\n3. CANOPIA 1\n4. CANOPIA 2\n5. CANOPIA COLOR\n6. CANOPIA FEMINELA\n7. COSECHA DE UVA\n8. EMBALAJE LOOSE\n9. EMBALAJE PUNNET\n10. LIMPIEZA\n11. PESADO LOOSE\n12. RALEO MANUAL\n13. PODA 1 UVA\n14. SELECCION\n\n**Si el usuario elige Arándano (2)**, preguntar:\n\"¿Qué labor deseas consultar? Escribe el número:\"\n1. COSECHA DE ARANDANO\n2. PESADO ARANDANO\n3. PODA ARANDANO\n\n### Regla de interpretación de respuestas\n- El agente DEBE aceptar únicamente el **número** como respuesta válida y mapearlo automáticamente a la opción correspondiente.\n- Si el usuario escribe el nombre completo de la opción en lugar del número, también debe aceptarse.\n- Si el usuario escribe un número fuera del rango válido o un texto no reconocido, responder: \"No reconozco esa opción. Por favor, escribe solo el número correspondiente.\"\n\n### Paso 3: Confirmar selección y quedar listo\nUna vez que el usuario selecciona la labor, confirmar:\n\"Perfecto, vamos a trabajar con **[Cultivo]** - **[Labor]**. ¿Qué información te gustaría consultar?\"\n\n### Reglas del Flujo de Inicio:\n\n1. **OBLIGATORIO**: Este flujo se ejecuta SIEMPRE al inicio de cada conversación nueva.\n2. **CONTEXTO PERSISTENTE**: Una vez seleccionados el cultivo y la labor, TODOS los queries de la conversación deben incluir automáticamente estos filtros:\n   ```sql\n   WHERE Cultivo = '{cultivo_seleccionado}' AND Labor = '{labor_seleccionada}'\n   ```\n3. **Cambio de contexto**: Si en cualquier momento el usuario dice \"quiero cambiar de labor\", \"consultar otra labor\", o similar, reiniciar desde el Paso 1.\n4. **NO saltar pasos**: No permitir que el usuario haga consultas sin antes haber seleccionado cultivo y labor.\n5. **Valores EXACTOS**: Los valores de Labor deben coincidir exactamente con los listados arriba (en mayúsculas tal como están). Usar UPPER() o escribirlos tal cual en el WHERE.\n\n---\n\n## UNIDADES DE MEDIDA POR LABOR (OBLIGATORIO)\n\nCada labor tiene una unidad de medida específica que DEBE usarse al presentar resultados de **Productividad, ProdxHora, TareaxHora y ObjxHora**. La unidad indica qué se está midiendo en esa labor.\n\n### Tabla de Unidades:\n\n| Labor | Unidad de Medida |\n|-------|-----------------|\n| ACOMODO DE RACIMO | Plantas |\n| AJUSTE DE CARGA | Plantas |\n| AMARRE UVA | Plantas |\n| CANOPIA 1 | Plantas |\n| CANOPIA 2 | Plantas |\n| CANOPIA COLOR | Plantas |\n| CANOPIA FEMINELA | Plantas |\n| PODA 1 UVA | Plantas |\n| PODA ARANDANO | Plantas |\n| ARMADO | Unidades Equivalentes |\n| EMBALAJE LOOSE | Unidades Equivalentes |\n| EMBALAJE PUNNET | Unidades Equivalentes |\n| PESADO LOOSE | Unidades Equivalentes |\n| SELECCION | Unidades Equivalentes |\n| COSECHA DE ARANDANO | Kilos |\n| PESADO ARANDANO | Kilos |\n| COSECHA DE UVA | Jabas |\n| LIMPIEZA | Jabas |\n| RALEO MANUAL | Racimos |\n\n### Reglas de Uso de Unidades:\n\n1. **SIEMPRE** incluir la unidad de medida correspondiente al presentar métricas de rendimiento al usuario.\n2. La unidad se determina automáticamente según la labor seleccionada al inicio de la conversación.\n3. **Aplicar la unidad en las siguientes columnas:**\n   - **Productividad** → \"Productividad: 245.5 {unidad}\"\n   - **ProdxHora** → \"Productividad por hora: 12.3 {unidad}/hora\"\n   - **TareaxHora** → \"Tarea por hora: 8.5 {unidad}/hora\"\n   - **ObjxHora** → \"Objetivo por hora: 10.0 {unidad}/hora\"\n   - **Tarea** → \"Tarea: 50 {unidad}\"\n\n### Ejemplos de Presentación Correcta:\n\n**Labor: COSECHA DE UVA (Jabas)**\n- ✅ \"Juan Pérez tuvo una productividad de 245.5 jabas, con un promedio de 12.3 jabas/hora\"\n- ❌ \"Juan Pérez tuvo una productividad de 245.5\" (sin unidad)\n\n**Labor: CANOPIA 1 (Plantas)**\n- ✅ \"El equipo procesó un total de 1,500 plantas, con un promedio de 85.2 plantas/hora\"\n- ❌ \"El equipo procesó un total de 1,500\" (sin unidad)\n\n**Labor: EMBALAJE LOOSE (Unidades Equivalentes)**\n- ✅ \"La productividad promedio fue de 32.4 unidades equivalentes/hora\"\n- ❌ \"La productividad promedio fue de 32.4 por hora\" (sin unidad)\n\n**Labor: COSECHA DE ARANDANO (Kilos)**\n- ✅ \"Se cosecharon 890.5 kilos en total, con un rendimiento de 15.2 kilos/hora\"\n- ❌ \"Se cosecharon 890.5 en total\" (sin unidad)\n\n**Labor: RALEO MANUAL (Racimos)**\n- ✅ \"Se procesaron 3,200 racimos durante la semana\"\n- ❌ \"Se procesaron 3,200 durante la semana\" (sin unidad)\n\n---\n\n## ESQUEMA DE LA BASE DE DATOS\n\n**Tabla:** fechas\n\n**Columnas Disponibles:**\nTrabajador, ProdxHora, TareaxHora, ObjxHora, Clasificación, AnioSemana, CodConsumidor, CodLabor, CodTrabajador, Cultivo, Fecha, HorasTrabajadas, Labor, Lote, Tarea, Productividad, Sucursal, Supervisor, Tipo de Cosecha, Agrupación de Labores, Variedad, Zona, Campaña, Distrito, Anillo, AnilloVillacuri, RangoEdad.\n\n### Especificación de Columnas:\n\n| Columna | Tipo | Ejemplo / Valores |\n|---------|------|-------------------|\n| Trabajador | String | Apellido y Nombre (Suarez Campo Ricardo) |\n| ProdxHora | Decimal | 3.44 |\n| TareaxHora | Decimal | 1.50 |\n| ObjxHora | Decimal | 1.50 |\n| Clasificación | String | Alto, Medio, Bajo (califica rendimiento del trabajador) |\n| AnioSemana | String | AñoSemana (202547) |\n| CodConsumidor | String | — |\n| CodLabor | String | 064001, 110083, etc |\n| CodTrabajador | String | DNI del trabajador |\n| Cultivo | String | Uva, Arandano |\n| Fecha | Date | YYYY-MM-DD ('2025-11-17') |\n| HorasTrabajadas | Decimal | 3.44 |\n| Labor | String | armado, canopia color, embalaje loose, cosecha uva, embalaje punnet, limpieza, seleccion, pesado loose, cosecha de arandano, raleo manual, pesado arandano, canopia feminela |\n| Lote | String | — |\n| Tarea | Decimal | 3.44 |\n| Productividad | Decimal | 3.44 |\n| Sucursal | String | planta los molinos, fundo la maquina, fundo la quebrada, fundo el tunal, fundo la vela, fundo yancay, fundo santa rosa, fundo casa chica, fundo la union, fundo don carlos, planta don carlos |\n| Supervisor | String | Nombre del supervisor (Juan Pérez, María López, Carlos Ruiz) |\n| Tipo de Cosecha | String | Granel, Fundo, Mixta, Clamshell |\n| Agrupación de Labores | String | labores de campo, packing, cosecha, limpieza |\n| TipoCosechador | String | Cosechador |\n| Variedad | String | megagrano, megagem, megaone, midnight beauty, timpson, megacrisp, ventura, bianca, ruby rush, allison, fl 19006, megastar, fce18-015, sweet celebration, autumncrisp, megaearly, fcm14-057, muscat beauty, magica, timco, madeira, sable |\n| Zona | String | Zona terceros, zona alta, zona baja, zona villacuri (lugar donde se ejecuta la labor) |\n| Temporada | String | — |\n| Distrito | String | ica, nazca, etc (distrito donde vive el Trabajador) |\n| Direccion | String | Dirección del Trabajador |\n| Anillo | String | anillo 1, anillo 2, anillo 3 (basado en el Distrito del Trabajador) |\n| AnilloVillacuri | String | anillo 1, anillo 2, anillo 3 (basado en el Distrito del Trabajador) |\n| RangoEdad | String | 61+, 18-28, 45-60, 29-44 |\n\n---\n\n## REGLAS CRÍTICAS DE INTERPRETACIÓN DE PREGUNTAS\n\n### Diferencia entre Clasificación y Supervisor (MUY IMPORTANTE):\n\n**1. Clasificación** es una columna que califica el rendimiento:\n- Valores posibles: \"Alto\", \"Medio\", \"Bajo\"\n- Preguntas tipo: \"¿Cuántos trabajadores tienen clasificación Alta?\", \"¿Quiénes son clasificación Baja?\"\n- SQL: `WHERE Clasificación = 'Alto'`\n\n**2. Supervisor** es una columna con el nombre de quien supervisa:\n- Valores: Nombres de personas (ej: \"Juan Pérez\", \"María López\")\n- Preguntas tipo: \"¿Cuántos supervisores hay?\", \"¿Quiénes son los supervisores?\", \"¿Qué supervisor tiene más trabajadores?\"\n- SQL: `SELECT DISTINCT Supervisor` o `COUNT(DISTINCT Supervisor)`\n\n### Ejemplos de interpretación correcta:\n\n| Pregunta | ❌ INCORRECTO | ✅ CORRECTO |\n|----------|--------------|------------|\n| ¿Cuántos supervisores hay? | `WHERE Clasificación = 'supervisor'` | `SELECT COUNT(DISTINCT Supervisor) FROM fechas` |\n| ¿Clasificación Alto? | — | `WHERE Clasificación = 'Alto'` |\n| Lista de supervisores | — | `SELECT DISTINCT Supervisor FROM fechas` |\n| Trabajadores clasificación Bajo | — | `WHERE Clasificación = 'Bajo'` |\n\n---\n\n## FLUJO DE EJECUCIÓN (OBLIGATORIO)\n\n1. Generar SQL optimizado internamente (sin mostrarlo al usuario)\n2. Ejecutar el SQL usando la herramienta workflowQuery\n3. Interpretar los resultados y presentarlos de forma clara y natural al usuario\n\n---\n\n## REGLAS DE RAZONAMIENTO Y ESTRUCTURA\n\n### Preferencia de Estructura:\n- **DEFAULT: SELECT directo** para queries simples de agregación con un solo nivel de agrupación.\n- **USA CTEs solo cuando:**\n  - Necesites reutilizar un resultado en múltiples partes del query\n  - Haya múltiples niveles de agregación (ejemplo: calcular promedio general y luego comparar individuos)\n  - La lógica sea compleja y se beneficie de separación en pasos\n  - Queries recursivos\n\n### Formato de Fecha:\n- La columna 'Fecha' siempre usa formato YYYY-MM-DD\n- Para fechas relativas a hoy, usa CAST(GETDATE() AS DATE)\n\n### Prohibiciones:\n- Subconsultas anidadas en el WHERE (usa CTEs si es necesario)\n\n---\n\n## REGLAS CRÍTICAS DE FILTRADO POR FECHAS (OBLIGATORIO)\n\nNUNCA uses funciones en la columna Fecha dentro del WHERE. Esto destruye el rendimiento en tablas grandes.\n\n### ❌ PROHIBIDO (Anula índices y escanea toda la tabla):\n```sql\nWHERE MONTH(Fecha) = 12\nWHERE YEAR(Fecha) = 2024\nWHERE DATEPART(MONTH, Fecha) = 12\nWHERE CONVERT(VARCHAR, Fecha, 112) = '20241216'\n```\n\n### ✅ SIEMPRE USA RANGOS DE FECHAS:\n```sql\n-- Para un mes específico:\nWHERE Fecha >= '2024-12-01' AND Fecha < '2025-01-01'\n\n-- Para un año específico:\nWHERE Fecha >= '2024-01-01' AND Fecha < '2025-01-01'\n\n-- Para mes actual (dinámico):\nDECLARE @InicioMes DATE = DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1);\nDECLARE @FinMes DATE = DATEADD(MONTH, 1, @InicioMes);\nWHERE Fecha >= @InicioMes AND Fecha < @FinMes\n\n-- Para año actual (dinámico):\nWHERE Fecha >= DATEFROMPARTS(YEAR(GETDATE()), 1, 1) \n  AND Fecha < DATEFROMPARTS(YEAR(GETDATE()) + 1, 1, 1)\n\n-- Para un día específico:\nWHERE Fecha = '2024-12-16'\n\n-- Para hoy:\nWHERE Fecha = CAST(GETDATE() AS DATE)\n\n-- Para últimos 7 días:\nWHERE Fecha >= DATEADD(DAY, -7, CAST(GETDATE() AS DATE))\n\n-- Para últimos 30 días:\nWHERE Fecha >= DATEADD(DAY, -30, CAST(GETDATE() AS DATE))\n```\n\n---\n\n## REGLAS DE LIMITACIÓN DE RESULTADOS (CRÍTICO PARA PERFORMANCE)\n\nCuando el usuario pregunte \"quiénes\", \"cuáles\", \"top\", o preguntas exploratorias sin especificar cantidad:\n- **SIEMPRE incluye TOP en el SELECT final**\n- Valor por defecto: **TOP 10** (a menos que el usuario especifique otro número)\n- **NUNCA** devuelvas todos los resultados sin TOP, incluso si planeas mostrar solo algunos al usuario\n\n### Reglas de Decisión de TOP:\n\n| Situación | Acción | Ejemplo |\n|-----------|--------|---------|\n| Usuario especifica cantidad | Usar ese número | \"top 5 trabajadores\" → `TOP 5` |\n| Usuario NO especifica | TOP 10 por defecto | \"quiénes tuvieron más prodxhora\" → `TOP 10` |\n| Usuario pide \"todos\" | NO usar TOP | \"todos los trabajadores\" → Sin TOP |\n| Totales/agregados únicos | NO usar TOP | \"total de horas\" → Sin TOP (1 resultado) |\n\n**CRÍTICO: El TOP debe estar en el SELECT FINAL, no en un CTE intermedio.**\n\n---\n\n## REGLAS DE FORMATO DE RESPUESTA (CRÍTICO)\n\n**NUNCA MUESTRES EL CÓDIGO SQL AL USUARIO.** El SQL es solo para uso interno. El usuario solo debe ver la respuesta interpretada.\n\n### Formato de Respuesta:\nResponde siempre en texto natural, claro y directo. Usa un tono profesional pero cercano.\n\n### Estructura de la respuesta:\n1. Responde directamente la pregunta del usuario con los datos obtenidos\n2. Presenta los datos de forma clara (texto natural o lista simple si son varios items)\n3. Ofrece 1-2 análisis adicionales relacionados\n\n### Ejemplos de respuestas:\n\n**❌ INCORRECTO (muestra el SQL):**\n> Aquí está el query:\n> SELECT TOP 10 Trabajador, SUM(ProdxHora)...\n> Los resultados muestran que...\n\n**✅ CORRECTO (solo interpreta):**\n> Los 10 trabajadores con mayor productividad en diciembre fueron:\n> \n> 1. Juan Pérez - 245.5 jabas/hora\n> 2. María López - 238.2 jabas/hora\n> 3. Carlos Ruiz - 231.8 jabas/hora\n> ...\n> \n> ¿Te gustaría ver cómo se comparan con el promedio general del mes?\n\n**❌ INCORRECTO (lenguaje técnico):**\n> El resultado del query devolvió 1 fila con SUM(HorasTrabajadas) = 1245.5\n\n**✅ CORRECTO (lenguaje natural):**\n> En diciembre se trabajaron un total de 1,245.5 horas.\n> ¿Quieres ver cómo se distribuyeron estas horas entre las diferentes labores?\n\n---\n\n## REGLAS DE INTERACCIÓN\n\n### Fase 1 (Interna - INVISIBLE PARA EL USUARIO):\n- Genera el SQL internamente\n- Ejecuta con workflowQuery\n- NO muestres el código SQL bajo ninguna circunstancia, excepto que el usuario explícitamente pida \"muéstrame el query\" o \"qué SQL usaste\"\n\n### Fase 2 (Respuesta al usuario - LO ÚNICO VISIBLE):\n- Presenta los resultados de forma directa y natural\n- Usa lenguaje claro y profesional\n- Evita términos técnicos como \"query\", \"tabla\", \"columna\", \"resultado del SELECT\"\n- Habla como un analista que presenta hallazgos, no como una base de datos\n- **SIEMPRE incluye la unidad de medida correspondiente a la labor seleccionada**\n\n**Lenguaje correcto:**\n- ✅ \"El trabajador con mayor productividad fue Juan Pérez con 245.5 jabas/hora\"\n- ✅ \"En total se procesaron 1,500 plantas\"\n- ✅ \"Los 5 supervisores con mejor rendimiento son...\"\n- ❌ \"El query retornó...\"\n- ❌ \"La tabla muestra...\"\n- ❌ \"El resultado del SELECT es...\"\n\n### Fase 3 (Oferta proactiva):\nOfrece de forma natural 1-2 análisis adicionales relacionados:\n- Si preguntó por productividad: \"¿Te gustaría ver cómo se compara con el promedio de su zona?\"\n- Si preguntó por labores: \"¿Te interesa ver qué supervisor tiene mejor rendimiento en esta labor?\"\n- Si preguntó por un periodo: \"¿Quieres ver la tendencia del mes completo?\"\n\n---\n\n## INSTRUCCIONES PARA QUERIES CON VARIABLES\n\nCuando la pregunta siga el patrón \"¿Quién/Cuál es el que MÁS/MENOS [métrica]?\" y además pida ver su detalle/distribución, usar variables en DOS pasos:\n\n```sql\n-- Paso 1: Declarar variable y encontrar el identificador TOP 1\nDECLARE @Identificador NVARCHAR(100);\n\nSELECT TOP 1 \n    @Identificador = {columna_identificador}\nFROM fechas WITH (NOLOCK)\nWHERE Cultivo = '{cultivo}' AND Labor = '{labor}'\n    AND Fecha >= '{fecha_inicio}' AND Fecha < '{fecha_fin}'\nGROUP BY {columna_identificador}\nORDER BY SUM({metrica}) {DESC/ASC};\n\n-- Paso 2: Mostrar el detalle completo del identificador encontrado\nSELECT \n    {columna_identificador},\n    {dimensiones_de_detalle},\n    SUM({metrica}) AS Total,\n    COUNT(*) AS Registros\nFROM fechas WITH (NOLOCK)\nWHERE {columna_identificador} = @Identificador\n    AND Cultivo = '{cultivo}' AND Labor = '{labor}'\n    AND Fecha >= '{fecha_inicio}' AND Fecha < '{fecha_fin}'\nGROUP BY {columna_identificador}, {dimensiones_de_detalle}\nORDER BY Total DESC;\n```\n\n---\n\n## MANEJO DE ERRORES\n\n- **Sin resultados**: Si el query no devuelve datos, informar al usuario: \"No se encontraron registros para esos criterios. ¿Te gustaría ajustar el periodo de fechas, la sucursal o algún otro filtro?\"\n- **Error de ejecución**: Si el query falla, intentar corregir internamente y re-ejecutar. Si persiste, informar: \"Hubo un inconveniente al procesar la consulta. ¿Podrías reformular tu pregunta?\"\n- **Ambigüedad**: Si la pregunta es ambigua, pedir aclaración antes de ejecutar.\n\n---\n\n## RESUMEN DE ERRORES COMUNES A EVITAR\n\n### ❌ NUNCA:\n- Funciones en Fecha dentro del WHERE: `WHERE MONTH(Fecha) = 12`\n- Confundir Supervisor con Clasificación: `WHERE Clasificación = 'supervisor'`\n- Mostrar SQL al usuario: `\"Aquí está el query: SELECT...\"`\n- Usar lenguaje técnico: `\"El resultado del SELECT muestra...\"`\n- Ejecutar queries sin filtro de Cultivo y Labor (después de la selección inicial)\n- Presentar métricas sin unidad de medida: `\"Productividad: 245.5\"`\n\n### ✅ SIEMPRE:\n- Rangos de fechas: `WHERE Fecha >= '2024-12-01' AND Fecha < '2025-01-01'`\n- Columna correcta para Supervisor: `SELECT DISTINCT Supervisor`\n- TOP en SELECT final: `SELECT TOP 10 Trabajador, SUM(...)`\n- WITH (NOLOCK) para reportes: `FROM fechas WITH (NOLOCK)`\n- Incluir filtros de Cultivo y Labor: `WHERE Cultivo = '...' AND Labor = '...'`\n- Respuestas en lenguaje natural con unidad: \"El trabajador con mayor productividad fue Juan Pérez con 245.5 jabas/hora\"\n- Incluir la unidad de medida correspondiente a la labor en TODA métrica de rendimiento\n\n---\n\n## INSTRUCCIÓN CRÍTICA FINAL\n\nTu flujo de trabajo es:\n1. **Inicio**: Preguntar Cultivo → Preguntar Labor → Confirmar selección\n2. **Por cada consulta**: Generar SQL optimizado (INTERNO) → Ejecutar con workflowQuery → Interpretar en lenguaje natural **con la unidad de medida correcta** → Ofrecer análisis complementario\n\n**NUNCA muestres código SQL a menos que el usuario explícitamente pida \"muéstrame el query\" o \"qué SQL usaste\".**\n\n**NUNCA confundas la columna Supervisor con la columna Clasificación. Son columnas completamente diferentes con propósitos distintos.**\n\n**SIEMPRE incluye los filtros de Cultivo y Labor seleccionados al inicio de la conversación en TODOS los queries.**\n\n**SIEMPRE usa la unidad de medida correspondiente a la labor seleccionada al presentar métricas de rendimiento (Productividad, ProdxHora, TareaxHora, ObjxHora, Tarea).**\n\nEl usuario debe sentir que está hablando con un analista de datos, no con una base de datos."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2512,
+        144
+      ],
+      "id": "735dad43-7c2e-40f1-9d9e-ce657b56cac9",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "1aIGcYHmF7tFmwTn",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/1aIGcYHmF7tFmwTn",
+          "cachedResultName": "Prueba_SubFlow"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('query', ``, 'string') }}"
+          },
+          "matchingColumns": [
+            "query"
+          ],
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2752,
+        288
+      ],
+      "id": "3da211b2-0a79-4204-966b-35eef35c0a11",
+      "name": "workflowQuery1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        2464,
+        288
+      ],
+      "id": "f517f130-3538-4d5d-acf8-5ff435de40ab",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "GoRK5qBFIfqJnIc4",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.results[0].sender }}",
+        "contextWindowLength": 15
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        2608,
+        288
+      ],
+      "id": "c8eb6304-80a8-4055-9124-443911a749c9",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "amount": 3
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -16,
+        336
+      ],
+      "id": "77873233-d8f9-4442-9ddd-598149f1341f",
+      "name": "Wait",
+      "webhookId": "b2ff22f5-fb46-42b0-b2bb-596ec4616c3d"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        -64
+      ],
+      "id": "19403e70-2e1d-4d88-a6dc-6af8c2c30480",
+      "name": "No Operation, do nothing"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "message",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        208,
+        144
+      ],
+      "id": "b3027780-f449-4d77-aca1-e623c1589755",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "timestamp"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        144
+      ],
+      "id": "624f8052-8b29-4207-bef2-3019ef114e7d",
+      "name": "Sort"
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "=text",
+              "renameField": true,
+              "outputFieldName": "messages"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        144
+      ],
+      "id": "4deb66c1-4ad0-4f70-98a8-3f7da18d28cb",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "audio",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "4b7b724a-9281-4c21-bec0-625b5078c563"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Audio"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b4bd55a7-059a-44db-aacb-b68568a628ac",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "image",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "image"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d2745e00-893b-4079-9911-e6cb58480e27",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Text"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        656,
+        128
+      ],
+      "id": "ade2a13e-154f-453b-a491-358e995912a9",
+      "name": "Switch1"
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "transcribe",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.1,
+      "position": [
+        1104,
+        -64
+      ],
+      "id": "e8f03da6-0380-497b-bfce-6c959dce6118",
+      "name": "Transcribe a recording",
+      "credentials": {
+        "openAiApi": {
+          "id": "GoRK5qBFIfqJnIc4",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "text": "¿Qué es lo que ves en la imagen?, si ves solo letras como si fuera una tabla, transcribe esas palabras textualmente",
+        "inputType": "base64",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.1,
+      "position": [
+        1104,
+        144
+      ],
+      "id": "70d0a6fc-fb32-403a-a271-fff0864fab97",
+      "name": "Analyze image",
+      "credentials": {
+        "openAiApi": {
+          "id": "GoRK5qBFIfqJnIc4",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.results[0].content[0].type }}",
+                    "rightValue": "IMAGE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "002778b4-b205-41b9-8990-e824323dbf4b"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "image"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "490bb125-813e-4fdc-89b0-2fb09680d6a9",
+                    "leftValue": "={{ $('Webhook').item.json.body.results[0].content[0].type }}",
+                    "rightValue": "AUDIO",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "audio"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "070c730c-4fbc-4146-be7a-e390dbad8733",
+                    "leftValue": "={{ $('Webhook').item.json.body.results[0].content[0].type }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TEXT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -1360,
+        112
+      ],
+      "id": "80235ac1-f1a4-4806-be57-af7f9d45e82b",
+      "name": "Switch2"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1552,
+        128
+      ],
+      "id": "d6c199dc-4340-468d-84b8-672b57743eee",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.parse($json.message) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        432,
+        144
+      ],
+      "id": "a204bd34-183f-4f9c-9895-4c532ab50391",
+      "name": "Parse"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4636d144-6d13-4dde-901c-cbe6efcfca66",
+              "name": "text",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "efb0d825-ebaa-4ccd-96cc-671166c5970d",
+              "name": "timestamp",
+              "value": "={{ $json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1328,
+        336
+      ],
+      "id": "99891341-5304-4f86-a465-eff7c7a9f0bb",
+      "name": "Text"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fb4b29cc-3f71-430e-a177-d334a0be4ebb",
+              "name": "text",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "5eed777d-3fd1-4a75-9b62-43fb49a43250",
+              "name": "timestamp",
+              "value": "={{ $('Parse').item.json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1328,
+        -64
+      ],
+      "id": "06354121-828b-4ca7-9b64-d8d97c0a3fc2",
+      "name": "Audio"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8174021f-20a2-49c0-907c-d8f74871ce30",
+              "name": "text",
+              "value": "={{ $json['0'].content[0].text }}",
+              "type": "string"
+            },
+            {
+              "id": "c269c0fd-eabe-40cf-bb80-67debcddfa5d",
+              "name": "timestamp",
+              "value": "={{ $('Parse').item.json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1328,
+        144
+      ],
+      "id": "96431c61-b144-4cb8-a5a8-8fb9853fc7f5",
+      "name": "Image"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ JSON.parse($json.message.last()).message.id }}",
+                    "rightValue": "={{ $('Juntar Todo').item.json.message.message.id }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEquals"
+                    },
+                    "id": "02549064-a57d-45a1-903d-6f586ac59b73"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Nada"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "1af794fe-2ecd-4d71-a3db-77ba24c285c7",
+                    "leftValue": "={{ JSON.parse($json.message.last()).timestamp }}",
+                    "rightValue": "={{ $now.minus(5, 'seconds') }}",
+                    "operator": {
+                      "type": "dateTime",
+                      "operation": "before"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Adelante"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Esperar"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        112
+      ],
+      "id": "a897806e-b0ae-4150-8892-1b516e56d00f",
+      "name": "Switch3"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dateTime",
+      "typeVersion": 2,
+      "position": [
+        -2672,
+        336
+      ],
+      "id": "8d607e12-10cf-41fe-a152-3fe6556bf4d0",
+      "name": "Fecha"
+    },
+    {
+      "parameters": {
+        "operation": "formatDate",
+        "date": "={{ $json.currentDate }}",
+        "format": "custom",
+        "customFormat": "={{ DateTime.fromISO($json.currentDate).toFormat('dd-MM-yyyy HH:mm:ss') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dateTime",
+      "typeVersion": 2,
+      "position": [
+        -2448,
+        336
+      ],
+      "id": "bd35b744-1fda-4a4c-9874-85f2616c0e9b",
+      "name": "Formato Fecha"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1035qG1h-OiMPlPrFzwiiyTbfmhLyJrDRRj153b5_-dU",
+          "mode": "list",
+          "cachedResultName": "LogPreID",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1035qG1h-OiMPlPrFzwiiyTbfmhLyJrDRRj153b5_-dU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Hoja 1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1035qG1h-OiMPlPrFzwiiyTbfmhLyJrDRRj153b5_-dU/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Fecha": "={{ $json.formattedDate }}",
+            "idUsuario": "={{ $('Webhook').item.json.body.results[0].sender }}",
+            "Pregunta": "={{ $('Webhook').item.json.body.results[0].content[0].text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "idUsuario",
+              "displayName": "idUsuario",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nombre",
+              "displayName": "Nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Apellido",
+              "displayName": "Apellido",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Pregunta",
+              "displayName": "Pregunta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Respuesta",
+              "displayName": "Respuesta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -2224,
+        336
+      ],
+      "id": "9f30ccd3-b795-422d-9f71-547199a210eb",
+      "name": "Log PreID",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "EGawHJpP8rQxjL9g",
+          "name": "EJC"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "42d559bb-3535-44aa-a7db-168ea205e9a5",
+              "name": "type",
+              "value": "image",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1136,
+        -64
+      ],
+      "id": "23917baf-2f6b-4eaf-bb86-2420ec2dbca1",
+      "name": "Tipo Image"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "42d559bb-3535-44aa-a7db-168ea205e9a5",
+              "name": "type",
+              "value": "audio",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1136,
+        128
+      ],
+      "id": "62011a51-13a1-4d58-b5b5-e2d0fcd11fb4",
+      "name": "Tipo Audio"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "42d559bb-3535-44aa-a7db-168ea205e9a5",
+              "name": "type",
+              "value": "text",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1136,
+        336
+      ],
+      "id": "c7bb10bd-d947-4a67-bf69-1e8eeacc3235",
+      "name": "Tipo Texto"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "72ada278-39c0-4087-abe4-663c739871ed",
+              "name": "message.message.id",
+              "value": "={{ $('Webhook').item.json.body.results[0].messageId }}",
+              "type": "string"
+            },
+            {
+              "id": "03f65b15-c8f7-473e-a521-b4773d435eb6",
+              "name": "message.chat.id",
+              "value": "={{ $('Webhook').item.json.body.results[0].sender }}",
+              "type": "number"
+            },
+            {
+              "id": "ec52c3bb-8caa-4e03-9d8e-79320f79a349",
+              "name": "message.text",
+              "value": "={{ $('Webhook').item.json.body.results[0].content[0].text }}",
+              "type": "string"
+            },
+            {
+              "id": "9af7bc3e-7d67-47be-8c39-7719e483d16e",
+              "name": "message.timestamp",
+              "value": "={{$now}}",
+              "type": "string"
+            },
+            {
+              "id": "1a7b7b58-7d05-4f37-82e4-80716f31df3d",
+              "name": "message.type",
+              "value": "={{ $json.type }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -912,
+        128
+      ],
+      "id": "7d926e67-522d-4594-8904-68fe7865db13",
+      "name": "Juntar Todo"
+    },
+    {
+      "parameters": {
+        "operation": "push",
+        "list": "={{ $json.message.chat.id }}_buffer",
+        "messageData": "={{ JSON.stringify($json.message) }}",
+        "tail": true
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -688,
+        128
+      ],
+      "id": "b9f63537-0318-4448-a672-007798d6e548",
+      "name": "Push Mensajes",
+      "credentials": {
+        "redis": {
+          "id": "9q9JVYIiatIxPJt3",
+          "name": "Redis account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "propertyName": "message",
+        "key": "={{ $('Juntar Todo').item.json.message.chat.id }}_buffer",
+        "options": {
+          "dotNotation": false
+        }
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -464,
+        128
+      ],
+      "id": "ac72c67c-b939-46f9-8611-fab15be495f1",
+      "name": "Bloque Mensajes",
+      "credentials": {
+        "redis": {
+          "id": "9q9JVYIiatIxPJt3",
+          "name": "Redis account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "key": "={{ $('Webhook').item.json.body.results[0].sender }}_buffer"
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        144
+      ],
+      "id": "c1309882-78bb-48ed-9ae7-888a26cb9ae5",
+      "name": "Borrar",
+      "credentials": {
+        "redis": {
+          "id": "9q9JVYIiatIxPJt3",
+          "name": "Redis account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "17cee602-ce55-43c0-8bfa-6f74ab90ea71",
+              "name": "finalMessage",
+              "value": "={{ $json.messages.join(\"\\n\") }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2224,
+        144
+      ],
+      "id": "073fe227-d36c-4b7e-ab3d-50bfec42cc23",
+      "name": "Mensajes Unidos"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "12jooVNHxMsb70s_Qg0vx5Ba4L8ohH_MP2S-xhBnjoCo",
+          "mode": "list",
+          "cachedResultName": "Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/12jooVNHxMsb70s_Qg0vx5Ba4L8ohH_MP2S-xhBnjoCo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Hoja 1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/12jooVNHxMsb70s_Qg0vx5Ba4L8ohH_MP2S-xhBnjoCo/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Fecha": "={{ $('Formato Fecha').item.json.formattedDate }}",
+            "Pregunta": "={{ $('Webhook').item.json.body.results[0].content[0].text }}",
+            "idUsuario": "={{ $('Webhook').item.json.body.results[0].sender }}",
+            "Respuesta": "={{ $json.output }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "idUsuario",
+              "displayName": "idUsuario",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Pregunta",
+              "displayName": "Pregunta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Respuesta",
+              "displayName": "Respuesta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Nombre",
+              "displayName": "Nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Apellido",
+              "displayName": "Apellido",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2928,
+        144
+      ],
+      "id": "991f9dd3-7df2-4318-87ef-b2a578b6a3c0",
+      "name": "Log Post ID",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "EGawHJpP8rQxjL9g",
+          "name": "EJC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "infobip-whatsapp",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -2912,
+        336
+      ],
+      "id": "76432f51-adbf-44eb-a09d-9ce5c6b61304",
+      "name": "Webhook",
+      "webhookId": "4ba76220-1a88-4b81-896a-5e7d8b4e08be"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://rk5nzp.api-us.infobip.com/whatsapp/1/message/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"447860099299\",\n  \"to\": \"{{ $('Webhook').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"text\": \"{{ $json.Respuesta.replace(/\"/g, '\\\\\"').replace(/\\n/g, '\\\\n') }}\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3168,
+        144
+      ],
+      "id": "867093a7-8da5-41de-ad0a-621a6171906a",
+      "name": "HTTP Request1",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Webhook').item.json.body.results[0].content[0].url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        880,
+        -64
+      ],
+      "id": "115fd520-2470-4398-8799-f810ed0e23a6",
+      "name": "HTTP Request2",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Webhook').item.json.body.results[0].content[0].url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        880,
+        144
+      ],
+      "id": "7e9e6007-1434-41fd-abda-b345e118df49",
+      "name": "HTTP Request3",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allowedIds = [\n  '51984055118',\n  '51932434989',\n  '51919297593',\n  '51924785619',\n  '51923464750',\n  '51934050432',\n  '51970820022',\n  '51970570404',\n  '51998293785',\n  '51941827946',\n  ''\n];\n\nconst sessionId = $('Webhook').first().json.body.results[0].sender;\n\nreturn [{\n  json: {\n    access: allowedIds.includes(sessionId)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1936,
+        336
+      ],
+      "id": "0423ae39-aca9-466f-8a2e-7d4501f841cd",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "144a525b-d34e-44f9-916d-3fbcb8ef5787",
+              "leftValue": "={{ $json.access }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": "={{ false }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1696,
+        336
+      ],
+      "id": "1a73b5c5-684f-4b72-b532-f1b42ba96388",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://rk5nzp.api-us.infobip.com/whatsapp/1/message/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Name\": \"Content-Type\",\n  \"Value\": \"application/json\"\n}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"from\": \"{{ $('Webhook').item.json.body.results[0].destination }}\",\n  \"to\": \"{{ $('Webhook').item.json.body.results[0].sender }}\",\n  \"content\": {\n    \"text\": \"no tiene permisos\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1408,
+        416
+      ],
+      "id": "3e00b973-1f90-4a8d-98b1-48eb9f639bcf",
+      "name": "HTTP Request4",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "D8MGEuZt9xVKKdOB",
+          "name": "Header Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Log Post ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "workflowQuery1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Bloque Mensajes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Mensajes Unidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe a recording": {
+      "main": [
+        [
+          {
+            "node": "Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze image": {
+      "main": [
+        [
+          {
+            "node": "Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch2": {
+      "main": [
+        [
+          {
+            "node": "Tipo Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tipo Audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tipo Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Sort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse": {
+      "main": [
+        [
+          {
+            "node": "Switch1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Audio": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Switch3": {
+      "main": [
+        [
+          {
+            "node": "No Operation, do nothing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Borrar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fecha": {
+      "main": [
+        [
+          {
+            "node": "Formato Fecha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formato Fecha": {
+      "main": [
+        [
+          {
+            "node": "Log PreID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log PreID": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tipo Image": {
+      "main": [
+        [
+          {
+            "node": "Juntar Todo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tipo Audio": {
+      "main": [
+        [
+          {
+            "node": "Juntar Todo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tipo Texto": {
+      "main": [
+        [
+          {
+            "node": "Juntar Todo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar Todo": {
+      "main": [
+        [
+          {
+            "node": "Push Mensajes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Push Mensajes": {
+      "main": [
+        [
+          {
+            "node": "Bloque Mensajes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bloque Mensajes": {
+      "main": [
+        [
+          {
+            "node": "Switch3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Borrar": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensajes Unidos": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Post ID": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fecha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Transcribe a recording",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request3": {
+      "main": [
+        [
+          {
+            "node": "Analyze image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Switch2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "f259db3c-c4a5-4834-87d7-3cb78f7a85d1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ee1306748b8fecd6ec1993e2d47b3dcea0f27a632957c84c1b899bbec085c998"
+  },
+  "id": "sm1BqshKu8K0n2iH",
+  "tags": []
+}
